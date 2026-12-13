@@ -7,7 +7,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, Checkbox, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, spaces, panes, terminals, exec, home } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
@@ -126,6 +126,11 @@ export default class Worktrees extends View {
         const repo = await repoOf(this.folder, this.on);
         if (repo) this.list = await branches(repo, this.on);
         this.repo = repo;
+        // If opened with action: "remove", auto-select the current worktree
+        if (props()?.action === "remove" && this.list) {
+          const current = this.list.find((c) => c.path && this.folder?.startsWith(c.path));
+          if (current && this.removable(current)) this.picked.add(current.path);
+        }
         cx.notify();
         // The input mounts only once loading is done. A focus call made earlier lands on nothing.
         cx.timer.after(100, () => this.input.focus());
@@ -231,14 +236,25 @@ export default class Worktrees extends View {
     this.confirm = null;
   }
 
-  // ⌘⇧⌫ removes the checked worktrees, or the highlighted one when none is checked.
-  // The first press arms them, the second removes them.
-  armRemove(cx) {
+  pickRemove(cx) {
     const targets = this.picked.size ? this.list.filter((c) => this.picked.has(c.path)) : [this.items()[this.at]].filter((c) => this.removable(c));
     if (this.busy || !targets.length) return;
-    const same = this.confirm && this.confirm.map((c) => c.path).join("\n") === targets.map((c) => c.path).join("\n");
-    if (same) cx.spawn(async (cx) => this.drop(targets, cx));
-    else this.confirm = targets;
+    this.confirm = targets;
+    cx.notify();
+  }
+
+  confirmRemove(cx) {
+    if (!this.confirm || this.busy) return;
+    const targets = this.confirm;
+    this.confirm = null;
+    this.picked.clear();
+    cx.notify();
+    cx.spawn(async (cx) => this.drop(targets, cx));
+  }
+
+  // ⌘⇧⌫ also triggers remove (kept for backward compatibility)
+  armRemove(cx) {
+    this.pickRemove(cx);
   }
 
   // `wt remove` each one so worktrunk's hooks run, then the list again. The dialog stays open.
@@ -365,7 +381,7 @@ export default class Worktrees extends View {
       .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Worktrees${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
+      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`[wt] Worktrees${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
       .when(r === undefined || (r && this.list === undefined), (el) => el.child(div().text_color(t.muted).child("\u2026")))
       .when(r === null, (el) => el.child(div().text_color(t.muted).child(`${this.folder ? tilde(this.folder, this.userHome ?? "") : "This folder"} is not in a git repository.`)))
       .when(Boolean(r && this.list), (el) =>
@@ -391,7 +407,40 @@ export default class Worktrees extends View {
       .when(Boolean(this.confirm) && !this.busy, (el) => {
         const n = this.confirm.length;
         const dirty = this.confirm.filter((c) => c.dirty).length;
-        return el.child(div().text_color(t.blocked).child(`Remove ${n === 1 ? (this.confirm[0].branch ?? "this worktree") : `${n} worktrees`}${dirty ? `, losing uncommitted changes in ${dirty}` : ""}? \u2318\u21e7\u232b again removes \u00b7 esc keeps`));
+        const message = `Remove ${n === 1 ? (this.confirm[0].branch ?? "this worktree") : `${n} worktrees`}${dirty ? `, losing uncommitted changes in ${dirty}` : ""}?`;
+        return el.child(
+          h_flex()
+            .gap(10)
+            .items_center()
+            .child(div().flex_1().text_color(t.blocked).child(message))
+            .child(
+              div()
+                .px(12)
+                .py(6)
+                .rounded(4)
+                .bg(t.blocked)
+                .text_color(t.background)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.accent))
+                .child("Remove")
+                .on_click((_, cx) => this.confirmRemove(cx))
+            )
+        );
+      })
+      .when(Boolean(this.picked.size) && !this.confirm && !this.busy, (el) => {
+        const targets = Array.from(this.picked).map((path) => this.list.find((c) => c.path === path)).filter(Boolean);
+        return el.child(
+          div()
+            .px(12)
+            .py(6)
+            .rounded(4)
+            .bg(t.accent)
+            .text_color(t.foreground)
+            .cursor_pointer()
+            .hover((s) => s.bg(t.blocked))
+            .child(`Remove (${targets.length})`)
+            .on_click((_, cx) => this.pickRemove(cx))
+        );
       })
       .when(this.busy, (el) => el.child(div().text_color(t.muted).child(this.busyText)))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))

@@ -6,23 +6,34 @@ A [Herdr](https://herdr.dev) mod: one dialog to open, create and remove git work
 
 ## Install
 
-Paste this to the agent in your Herdr window:
-
-```
-Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/SentioLabs/herdr-wt
-```
-
-Or by hand:
+### Step 1: Clone this fork
 
 ```sh
-git clone https://github.com/SentioLabs/herdr-wt
-cp -R herdr-wt/mods/wt ~/.config/herdr-app/mods/
+git clone https://github.com/YOUR_USERNAME/herdr-wt your-herdr-wt
+cd your-herdr-wt
+```
+
+### Step 2: Install the mod in Herdr
+
+Copy the mod folder to your Herdr config:
+
+```sh
+cp -R mods/wt ~/.config/herdr-app/mods/
 herdr-app check ~/.config/herdr-app/mods/wt
 ```
 
-Then merge `keys.json` into `~/.config/herdr-app/keys.json`. If you already have a `wt` mod, rename this one's folder and its `mod.open:wt` key to match. If ⌘⇧G is taken (other git mods use it too), pick another key.
+Then merge `keys.json` into `~/.config/herdr-app/keys.json`:
 
-It needs `git` and `wt` on every machine you use it with. It approves worktrunk's hook prompts (`--yes`) because there's no terminal to answer them.
+```sh
+# If you already have a wt mod, rename this one's folder and its `mod.open:wt` key to match.
+# If ⌘⇧G is taken (other git mods use it too), pick another key.
+```
+
+### Requirements
+
+This mod needs `git` and `wt` (worktrunk) on every machine you use it with. It approves worktrunk's hook prompts (`--yes`) because there's no terminal to answer them.
+
+---
 
 [RECIPE.md](RECIPE.md) describes the mod in enough detail to rebuild it on another Herdr version.
 
