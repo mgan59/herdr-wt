@@ -1,5 +1,13 @@
 {
   "place": "none",
-  "title": "Worktrees",
-  "overlay": { "kind": "dialog", "width": 560, "height": 480 }
+  "title": "Worktrees (wt)",
+  "overlay": { "kind": "dialog", "width": 560, "height": 480 },
+  "palette": [
+    {
+      "title": "[wt] Worktrees",
+      "command": "mod.open",
+      "args": { "name": "wt" },
+      "words": "git branch worktree worktrunk create open"
+    }
+  ]
 }
