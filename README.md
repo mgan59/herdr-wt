@@ -29,6 +29,31 @@ Then merge `keys.json` into `~/.config/herdr-app/keys.json`:
 # If ⌘⇧G is taken (other git mods use it too), pick another key.
 ```
 
+### Optional: Context Menu Integration
+
+To add `[wt] New worktree`, `[wt] Open worktree`, and `[wt] Remove worktree` to the right-click space menu, clone the `sheet-side` mod and update it:
+
+```sh
+# Clone sheet-side to your personal version
+herdr-app do mod.clone '{"name":"sheet-side","as":"sheet-side-custom"}'
+
+# Clone the layout to point to your custom sheet-side
+herdr-app do layout.clone '{"name":"main","as":"main-custom"}'
+```
+
+Then edit `~/.config/herdr-app/mods/sheet-side-custom/menus.js` line 118-123 to:
+
+```js
+const worktree = (label, action) => ({ label: `[wt] ${label}`, icon: "git-branch", action: () => {
+  closeOverlay(props().overlay);
+  openOverlay({ mod: "wt", kind: "dialog",
+    ...(action === "new" ? { width: 440, height: 260 } : { width: 560, height: 600 }),
+    props: { space: id, action } });
+} });
+```
+
+This adds the worktree options to your space context menu while keeping `herdr-wt` as a standalone, independent mod.
+
 ### Requirements
 
 This mod needs `git` and `wt` (worktrunk) on every machine you use it with. It approves worktrunk's hook prompts (`--yes`) because there's no terminal to answer them.
