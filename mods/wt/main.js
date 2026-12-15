@@ -101,8 +101,12 @@ async function closeSpace(s, cx) {
   const closing = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
   run("space.close", { id: s.id, confirmed: true });
   const deadline = Date.now() + 10_000;
+  let iterations = 0;
   while (closing.size && terminals().some((t) => t.state === "live" && closing.has(t.address))) {
-    if (Date.now() >= deadline) return false;
+    iterations++;
+    if (Date.now() >= deadline) {
+      return false;
+    }
     await cx.sleep(50);
   }
   return true;
@@ -286,16 +290,23 @@ export default class Worktrees extends View {
 
   pickRemove(cx) {
     const targets = this.picked.size ? this.list.filter((c) => this.picked.has(c.path)) : [this.items()[this.at]].filter((c) => this.removable(c));
-    if (this.busy || !targets.length) return;
+    if (this.busy || !targets.length) {
+      return;
+    }
     this.confirm = targets;
     cx.notify();
   }
 
   confirmRemove(cx) {
-    if (!this.confirm || this.busy) return;
+    if (!this.confirm || this.busy) {
+      return;
+    }
     const targets = this.confirm;
     this.confirm = null;
     this.picked.clear();
+    this.busy = true;
+    this.error = "";
+    this.busyText = "Removing worktrees…";
     cx.notify();
     cx.spawn(async (cx) => this.drop(targets, cx));
   }
@@ -323,7 +334,9 @@ export default class Worktrees extends View {
         if (c.path === this.repo.top) this.repo.top = this.repo.main; // later wt calls can't run in a deleted folder
         const r = await exec("wt", ["remove", c.branch ?? c.path, "--foreground", "--yes", ...removeFlags(c)], { cwd: this.repo.main, on: this.on });
         if (r.code !== 0) failed.push(`${c.branch ?? c.path}: ${(r.stderr || r.stdout || "wt remove failed.").trim()}`);
-      } catch (error) { failed.push(`${c.branch ?? c.path}: ${error}`); }
+      } catch (error) {
+        failed.push(`${c.branch ?? c.path}: ${error}`);
+      }
     }
     try { this.list = await branches(this.repo, this.on); } catch (error) { failed.push(String(error)); }
     // Worktrees that failed to go stay checked.
@@ -462,38 +475,57 @@ export default class Worktrees extends View {
         const n = this.confirm.length;
         const dirty = this.confirm.filter((c) => c.dirty).length;
         const message = `Remove ${n === 1 ? (this.confirm[0].branch ?? "this worktree") : `${n} worktrees`}${dirty ? `, losing uncommitted changes in ${dirty}` : ""}?`;
-        return el.child(
-          h_flex()
-            .gap(10)
-            .items_center()
-            .child(div().flex_1().text_color(t.blocked).child(message))
-            .child(
-              div()
-                .px(12)
-                .py(6)
-                .rounded(4)
-                .bg(t.blocked)
-                .text_color(t.background)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.accent))
-                .child("Remove")
-                .on_click((_, cx) => this.confirmRemove(cx))
-            )
-        );
+        return el
+          .child(
+            h_flex()
+              .gap(10)
+              .items_center()
+              .child(div().flex_1().text_color(t.blocked).child(message))
+          )
+          .child(
+            h_flex()
+              .px(12)
+              .py(6)
+              .rounded(4)
+              .bg(t.blocked)
+              .cursor_pointer()
+              .hover((s) => s.bg(t.working))
+              .justify_center()
+              .items_center()
+              .text_center()
+              .w_full()
+              .child(
+                div()
+                  .text_color("#ffffff")
+                  .child(`Confirm removal${this.confirm.length > 1 ? ` of ${this.confirm.length} worktrees` : ""}`)
+              )
+              .on_click((_, cx) => {
+                this.confirmRemove(cx);
+              })
+          );
       })
       .when(Boolean(this.picked.size) && !this.confirm && !this.busy, (el) => {
         const targets = Array.from(this.picked).map((path) => this.list.find((c) => c.path === path)).filter(Boolean);
         return el.child(
-          div()
+          h_flex()
             .px(12)
             .py(6)
             .rounded(4)
             .bg(t.accent)
-            .text_color(t.foreground)
             .cursor_pointer()
             .hover((s) => s.bg(t.blocked))
-            .child(`Remove (${targets.length})`)
-            .on_click((_, cx) => this.pickRemove(cx))
+            .justify_center()
+            .items_center()
+            .text_center()
+            .w_full()
+            .child(
+              div()
+                .text_color("#ffffff")
+                .child(`Remove (${targets.length})`)
+            )
+            .on_click((_, cx) => {
+              this.pickRemove(cx);
+            })
         );
       })
       .when(this.busy, (el) => el.child(div().text_color(t.muted).child(this.busyText)))
