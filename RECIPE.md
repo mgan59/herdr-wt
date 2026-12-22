@@ -38,7 +38,7 @@ Removing a worktree first closes the space showing it and waits up to 10 seconds
 
 - **One mod**, `mods/wt/`, with `main.js` and `mod.json`. The manifest has `place: "none"` and a dialog overlay, so there's no `layouts/` folder or layout change.
 - **A `keys.json` snippet**, merged into the person's keys rather than replacing them: `{ "global": { "cmd-shift-g": "mod.open:wt" } }`.
-- **Data:** `wt list --branches --remotes --format=json` for the rows, and `git rev-parse` to find the repo. Everything runs through `exec(..., { cwd, on })` with `on` set to the space's machine.
+- **Data:** `wt list --format=json` for the worktrees, `git for-each-ref --sort=-committerdate refs/heads refs/remotes` for the branches without one, and `git rev-parse` to find the repo. Everything runs through `exec(..., { cwd, on })` with `on` set to the space's machine.
 - **Commands:** `space.select`, `space.new {folder, machine}` and `space.close {id, confirmed}`, dispatched with `run()`.
 - **Elements:** `gpui-kit` views with `gpui-base` `InputState`, `Input`, `Checkbox`, `Scrollbar` and `ScrollHandle`.
 - **Optional props**, for opening it from another mod or a menu: `{ space }` or `{ folder, machine }` pick the repo, `{ branch }` switches to it at once, `{ tab, argv }` go to the new space.
@@ -49,6 +49,7 @@ Removing a worktree first closes the space showing it and waits up to 10 seconds
 - **A key binding opens the mod with no props.** Fall back to the shown space (`spaces().find((s) => s.active)`) and pass its `machine` as `on`. Without it every command runs on this computer. In a remote space that fails with "cannot run git: No such file or directory (os error 2)" because the remote folder doesn't exist here.
 - **Focus.** The filter input only mounts once the list has loaded. Focus the root's handle in `init`, then the input 100ms after the list arrives. A focus call made while loading lands on nothing and the dialog ignores every key.
 - **Keep the checkbox out of the open click.** The checkbox and the clickable text column are siblings in the row. `Checkbox` reports through `on_change`, so a `stop_propagation()` in its `on_click` doesn't stop the row's handler.
+- **Don't list branches through worktrunk.** `wt list --branches --remotes` computes full status for every branch. On a repo with ~1700 refs it takes over a minute, longer than `exec`'s 30-second default timeout, and the dialog stays empty with no error. Take worktrees from `wt list` (about a second) and the other branches from `git for-each-ref` (milliseconds). Skip `refs/remotes/*/HEAD`, and skip a remote branch when a worktree or local branch has the same name.
 - **Two `wt list` formats.** Schema 2 (current) is `{ schema, items }` with worktree fields under `worktree` and remote branches as `{ branch: "foo", remote: "origin" }`. Older versions (v0.61) print a bare array with `path`, `is_main`, `working_tree` and `commit.timestamp` at the top, and name remote branches `origin/foo`. Read both, and treat `origin/foo` as existing so it isn't created as a new branch.
 - **`--yes`.** There's no terminal to answer worktrunk's approval prompts, so `wt switch` and `wt remove` approve hooks without asking, and hook output only shows on failure. Disclose this.
 - **Closing a space doesn't stop its programs at once.** `space.close` only queues the kills. Collect the space's terminal addresses from `panes()` first, then poll `terminals()` until none of them is `live`. Without the wait, an agent or build still writing into the folder races `wt remove`.
@@ -64,6 +65,7 @@ Removing a worktree first closes the space showing it and waits up to 10 seconds
 - `herdr-app check ~/.config/herdr-app/mods/wt` passes with the matching Herdr binary and home, and no `keys.error` appears after the key merge.
 - ⌘⇧G in a space inside a repo lists its worktrees, local branches and remote branches. Outside a repo it says "<folder> is not in a git repository."
 - The same works in a space on another machine (`hc machine ls`).
+- In a repo with over 1000 branches the list appears within a few seconds.
 - Typing filters, ↑/↓ move and scroll, ↵ opens or switches to the right space, and a new name creates a branch and worktree through worktrunk.
 - Clicking a checkbox checks it and doesn't open the worktree.
 - ⌘⇧⌫ arms and shows what will be lost, esc disarms, and ⌘⇧⌫ twice removes the checked worktrees and leaves the dialog open on the refreshed list.
