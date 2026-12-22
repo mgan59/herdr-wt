@@ -29,16 +29,20 @@ const ago = (s) => {
   return d < 3600 ? `${Math.max(1, Math.round(d / 60))}m` : d < 86400 ? `${Math.round(d / 3600)}h` : d < 86400 * 60 ? `${Math.round(d / 86400)}d` : `${Math.round(d / 86400 / 30)}mo`;
 };
 
-// Worktrees, local branches and remote branches from `wt list`. A branch without
-// a worktree has no path: choosing it runs `wt switch` on it. `dirty`: the
-// worktree has uncommitted changes, which `wt remove` refuses without --force.
+// Worktrees from `wt list`, then local and remote branches without one from
+// `git for-each-ref`, newest first. A branch without a worktree has no path:
+// choosing it runs `wt switch` on it. `dirty`: the worktree has uncommitted
+// changes, which `wt remove` refuses without --force.
+// Not `wt list --branches --remotes`: it computes full status for every branch,
+// and on a repo with ~1700 refs it takes over a minute, so the exec times out
+// and the dialog stays empty.
 async function branches(repo, on) {
-  const r = await exec("wt", ["list", "--branches", "--remotes", "--format=json"], { cwd: repo.top, on });
+  const r = await exec("wt", ["list", "--format=json"], { cwd: repo.top, on, timeout: 120_000 });
   if (r.code !== 0) throw new Error((r.stderr || "wt list failed.").trim());
   const json = JSON.parse(r.stdout);
   // wt before JSON schema 2 (e.g. v0.61) prints a bare array with path, is_main,
   // working_tree and commit.timestamp on each item, and names remote branches "origin/foo".
-  return (Array.isArray(json) ? json : json.items).map((i) => {
+  const trees = (Array.isArray(json) ? json : json.items).map((i) => {
     const w = i.worktree?.path ? i.worktree : i.path ? { path: i.path, main: i.is_main, changes: i.working_tree } : null;
     const remote = typeof i.remote === "string" ? i.remote : null;
     return {
@@ -50,7 +54,26 @@ async function branches(repo, on) {
       // The row's identity in the virtual list: a path, or else a branch on its remote.
       key: w?.path ?? `${remote ?? ""}:${i.branch}`,
     };
-  });
+  }).filter((c) => c.path);
+  const refs = await git(repo.main, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:unix)", "refs/heads", "refs/remotes"], on);
+  if (!refs.ok) return trees;
+  const taken = new Set(trees.map((c) => c.branch));
+  const local = [], remote = [];
+  for (const line of refs.out.split("\n")) {
+    const [ref, at] = line.split("\t");
+    if (ref?.startsWith("refs/heads/")) local.push({ branch: ref.slice(11), remote: null, at: Number(at) || 0 });
+    else if (ref?.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) {
+      const [name, ...rest] = ref.slice(13).split("/");
+      if (rest.length) remote.push({ branch: rest.join("/"), remote: name, at: Number(at) || 0 });
+    }
+  }
+  const rows = [];
+  for (const c of [...local, ...remote]) {
+    if (taken.has(c.branch)) continue; // a worktree, or a remote branch with a local one
+    taken.add(c.branch);
+    rows.push({ path: undefined, main: false, dirty: false, ...c, hay: c.branch.toLowerCase(), key: `${c.remote ?? ""}:${c.branch}` });
+  }
+  return [...trees, ...rows];
 }
 
 // Whether a press at x, in the row's own pixels, lands on its checkbox. Rows span the
