@@ -303,7 +303,6 @@ export default class Worktrees extends View {
     }
     const targets = this.confirm;
     this.confirm = null;
-    this.picked.clear();
     this.busy = true;
     this.error = "";
     this.busyText = "Removing worktrees…";
@@ -311,9 +310,12 @@ export default class Worktrees extends View {
     cx.spawn(async (cx) => this.drop(targets, cx));
   }
 
-  // ⌘⇧⌫ also triggers remove (kept for backward compatibility)
+  // ⌘⇧⌫ arms the removal; pressed again on the same worktrees, it confirms.
   armRemove(cx) {
+    const paths = () => this.confirm?.map((c) => c.path).join("\n");
+    const before = paths();
     this.pickRemove(cx);
+    if (before && before === paths()) this.confirmRemove(cx);
   }
 
   // `wt remove` each one so worktrunk's hooks run, then the list again. The dialog stays open.
